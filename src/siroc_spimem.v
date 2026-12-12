@@ -65,6 +65,12 @@ module siroc_spimem (
             flash_cs_n <= 1'b1;
             ram_cs_n   <= 1'b1;
             sck        <= 1'b0;
+            // Tiga register ini selalu diisi ulang sebelum dipakai, jadi reset-nya
+            // tidak wajib bagi chip. Tanpa itu, simulasi gerbang setelah layout
+            // gagal: nilai awal "x" merembet ke penghitung bit dan state.
+            header     <= 1'b0;
+            left       <= 5'd0;
+            imem_rdata <= 32'h0000_0013;   // NOP
         end else begin
             case (state)
                 START: if (!halted) begin

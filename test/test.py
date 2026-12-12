@@ -6,7 +6,7 @@ from cocotb.triggers import ClockCycles, FallingEdge
 
 # Flash berisi demo.s: LED bernapas di uo[0], dan ui[4] menyalakan uo[5].
 #
-# Jamnya 5 MHz, bukan 50 MHz: pada uji gerbang, tiap sel diberi tunda 1 ns yang
+# Jamnya 5 MHz, bukan 40 MHz: pada uji gerbang, tiap sel diberi tunda 1 ns yang
 # bukan tunda aslinya. Kecepatan sebenarnya diperiksa oleh analisis timing.
 
 
