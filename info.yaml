@@ -1,0 +1,51 @@
+# Tiny Tapeout project information
+project:
+  title:        "SiroC RISC-V Microcontroller"
+  author:       "mikrodb"
+  discord:      ""
+  description:  "RV32E microcontroller with GPIO and 4-channel glitch-free PWM, running from external flash"
+  language:     "Verilog"
+  clock_hz:     50000000
+  tiles: "3x2"
+  top_module:  "tt_um_mikrodb_siroc"
+  source_files:
+    - "project.v"
+    - "siroc_spimem.v"
+    - "siroc_soc.v"
+    - "siroc_core.v"
+    - "siroc_decoder.v"
+    - "siroc_regfile.v"
+    - "siroc_alu.v"
+    - "siroc_gpio.v"
+    - "siroc_pwm.v"
+
+pinout:
+  ui[0]: "GPIO in 0"
+  ui[1]: "GPIO in 1"
+  ui[2]: "GPIO in 2"
+  ui[3]: "GPIO in 3"
+  ui[4]: "GPIO in 4"
+  ui[5]: "GPIO in 5"
+  ui[6]: "GPIO in 6"
+  ui[7]: "GPIO in 7"
+
+  uo[0]: "GPIO out 0 / PWM 0"
+  uo[1]: "GPIO out 1 / PWM 1"
+  uo[2]: "GPIO out 2 / PWM 2"
+  uo[3]: "GPIO out 3 / PWM 3"
+  uo[4]: "GPIO out 4"
+  uo[5]: "GPIO out 5"
+  uo[6]: "GPIO out 6"
+  uo[7]: "GPIO out 7"
+
+  uio[0]: "Flash CS"
+  uio[1]: "SD0 / MOSI"
+  uio[2]: "SD1 / MISO"
+  uio[3]: "SCK"
+  uio[4]: "SD2 (high)"
+  uio[5]: "SD3 (high)"
+  uio[6]: "RAM A CS"
+  uio[7]: "RAM B CS (high)"
+
+# Do not change!
+yaml_version: 6
