@@ -1,15 +1,16 @@
-// Inti CPU SiroC: RV32E, tiga tahap per instruksi.
+// Inti CPU SiroC: RV32E, empat tahap per instruksi.
 //
 //   tahap 1 (exec = 0): instruksi -> decoder -> baca register -> [simpan]
-//   tahap 2 (exec = 1): [simpan] -> ALU -> memori -> [hasil], PC pindah
-//   tahap 3 (wb_we = 1): [hasil] -> register CPU, hanya jika ada yang ditulis
+//   tahap 2 (exec = 1): [simpan] -> ALU -> [hasil ALU]
+//   tahap 3 (mem = 1):  [hasil ALU] -> memori dan periferal -> [hasil], PC pindah
+//   tahap 4 (wb_we = 1): [hasil] -> register CPU, hanya jika ada yang ditulis
 //
-// Ketiganya tidak tumpang tindih: instruksi berikutnya baru dibaca setelah yang
+// Semuanya tidak tumpang tindih: instruksi berikutnya baru dibaca setelah yang
 // sekarang selesai, jadi tidak ada konflik data. Tujuannya memendekkan jalur
 // sinyal per detak, bukan menambah jumlah instruksi per detak.
 //
 // imem_ready = 1 : imem_rdata sudah sah. Nilainya harus tetap sampai selesai.
-// stall = 1      : memori data belum siap, tahap 2 menunggu. Akses memori
+// stall = 1      : memori data belum siap, tahap 3 menunggu. Akses memori
 //                  terjadi hanya pada clk naik ketika retire = 1.
 // halted    : CPU berhenti sampai reset. Penyebabnya ECALL/EBREAK (trap = 0)
 //             atau kesalahan (trap = 1): instruksi tidak dikenal atau alamat
@@ -65,7 +66,7 @@ module siroc_core (
     reg         wb_we;
 
     // --- Register antara tahap 1 dan 2 ---
-    // Diisi setiap detak, tanpa syarat: selama tahap 2 berlangsung, instruksi dan
+    // Diisi setiap detak, tanpa syarat: selama tahap 2 dan 3 berlangsung, instruksi dan
     // isi register CPU tidak berubah, jadi nilainya juga tidak berubah.
     reg [31:0] a, b;        // masukan ALU
     reg [31:0] extra;       // cabang: jarak lompat, store: data yang ditulis
@@ -90,15 +91,19 @@ module siroc_core (
     end
 
     // wb_we = 1: hasil sebelumnya sedang ditulis, jadi pembacaan register ditunda.
-    reg exec;               // 1 = tahap 2
+    reg exec, mem;          // 1 = tahap 2, 1 = tahap 3
 
     always @(posedge clk) begin
-        if (!rst_n)     exec <= 1'b0;
-        else if (!exec) exec <= imem_ready && !halted && !wb_we;
-        else            exec <= stall;
+        if (!rst_n) begin
+            exec <= 1'b0;
+            mem  <= 1'b0;
+        end else begin
+            exec <= imem_ready && !exec && !mem && !wb_we && !halted;
+            mem  <= exec || (mem && stall);
+        end
     end
 
-    assign retire = exec && !stall;
+    assign retire = mem && !stall;
 
     siroc_regfile u_regfile (
         .clk(clk), .we(wb_we), .rd(wb_rd), .wdata(wb_data),
@@ -107,12 +112,15 @@ module siroc_core (
 
     // ======================= Tahap 2 =======================
 
-    // --- ALU ---
-    wire [31:0] alu_y;
+    wire [31:0] alu_out;
+    reg  [31:0] alu_y;      // hasil ALU, juga diisi setiap detak tanpa syarat
 
     siroc_alu u_alu (
-        .a(a), .b(b), .op(alu_op), .y(alu_y)
+        .a(a), .b(b), .op(alu_op), .y(alu_out)
     );
+    always @(posedge clk) alu_y <= alu_out;
+
+    // ======================= Tahap 3 =======================
 
     // --- PC berikutnya ---
     // Cabang: funct3[2] = 0 -> BEQ/BNE, 1 -> jawaban SLT/SLTU di alu_y[0].
@@ -138,8 +146,8 @@ module siroc_core (
     reg  [3:0] mask;
 
     assign dmem_addr  = alu_y;
-    assign dmem_re    = exec && is_load && !fault;
-    assign dmem_wmask = (exec && is_store && !fault) ? mask : 4'b0000;
+    assign dmem_re    = mem && is_load && !fault;
+    assign dmem_wmask = (mem && is_store && !fault) ? mask : 4'b0000;
     assign dmem_wdata = (funct3[1:0] == 2'b00) ? {4{extra[7:0]}}  :
                         (funct3[1:0] == 2'b01) ? {2{extra[15:0]}} : extra;
 
@@ -165,7 +173,7 @@ module siroc_core (
         endcase
     end
 
-    // --- Hasil, ditulis ke register di tahap 3 ---
+    // --- Hasil, ditulis ke register di tahap 4 ---
     reg [31:0] wdata;
 
     always @(*) begin

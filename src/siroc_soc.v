@@ -1,4 +1,4 @@
-// Mikrokontroler SiroC: CPU + GPIO + PWM + UART.
+// Mikrokontroler SiroC: CPU + GPIO + PWM + UART + 2 timer + keluaran terjadwal.
 //
 // Peta alamat:
 //   0x00000000  memori program (di luar modul ini)
@@ -6,6 +6,9 @@
 //   0x40000000  GPIO
 //   0x40000100  PWM
 //   0x40000200  UART (RX di pin 3, TX di pin 4)
+//   0x40000300  timer 0, 8 bit  (langkah luar di pin 0)
+//   0x40000400  timer 1, 16 bit (langkah luar di pin 1, pencatat di pin 2)
+//   0x40000500  keluaran terjadwal (mengubah OUT milik GPIO)
 // Alamat periferal lain terbaca 0, dan tulisan ke sana diabaikan.
 
 `default_nettype none
@@ -51,6 +54,9 @@ module siroc_soc (
     wire sel_gpio  = (dmem_addr[31:8] == 24'h400000);
     wire sel_pwm   = (dmem_addr[31:8] == 24'h400001);
     wire sel_uart  = (dmem_addr[31:8] == 24'h400002);
+    wire sel_tim0  = (dmem_addr[31:8] == 24'h400003);
+    wire sel_tim1  = (dmem_addr[31:8] == 24'h400004);
+    wire sel_jad   = (dmem_addr[31:8] == 24'h400005);
 
     // Memori luar tidak melihat akses ke periferal.
     assign dmem_re    = re && !is_periph;
@@ -59,14 +65,17 @@ module siroc_soc (
     // Saat stall, tulisan ditunda supaya terjadi tepat satu kali
     // (penting untuk TGL: menulis dua kali berarti tidak berubah).
     wire [3:0]  pmask = stall ? 4'b0000 : wmask;
-    wire [31:0] gpio_rdata, pwm_rdata, uart_rdata;
+    wire [31:0] gpio_rdata, pwm_rdata, uart_rdata, tim0_rdata, tim1_rdata, jad_rdata;
+    wire [7:0]  pin_sync, pin_set, pin_clr, pin_tgl;
     wire [3:0]  pwm;
     wire        uart_tx;
 
     siroc_gpio u_gpio (
         .clk(clk), .rst_n(rst_n), .sel(sel_gpio), .addr(dmem_addr[7:2]),
         .wmask(pmask), .wdata(dmem_wdata), .rdata(gpio_rdata),
-        .alt({uart_tx, pwm}), .pin_in(pin_in), .pin_out(pin_out), .pin_oe(pin_oe)
+        .hw_set(pin_set), .hw_clr(pin_clr), .hw_tgl(pin_tgl),
+        .alt({uart_tx, pwm}), .pin_in(pin_in), .pin_sync(pin_sync),
+        .pin_out(pin_out), .pin_oe(pin_oe)
     );
 
     siroc_pwm u_pwm (
@@ -83,9 +92,30 @@ module siroc_soc (
         .rx(pin_in[3]), .tx(uart_tx)
     );
 
+    siroc_timer #(.WIDTH(8), .CAPTURE(0)) u_timer0 (
+        .clk(clk), .rst_n(rst_n), .sel(sel_tim0), .addr(dmem_addr[7:2]),
+        .wmask(pmask), .wdata(dmem_wdata), .rdata(tim0_rdata),
+        .ext(pin_sync[0]), .cap(1'b0)
+    );
+
+    siroc_timer #(.WIDTH(16), .CAPTURE(1)) u_timer1 (
+        .clk(clk), .rst_n(rst_n), .sel(sel_tim1), .addr(dmem_addr[7:2]),
+        .wmask(pmask), .wdata(dmem_wdata), .rdata(tim1_rdata),
+        .ext(pin_sync[1]), .cap(pin_sync[2])
+    );
+
+    siroc_jadwal #(.SLOTS(2)) u_jadwal (
+        .clk(clk), .rst_n(rst_n), .sel(sel_jad), .addr(dmem_addr[7:2]),
+        .wmask(pmask), .wdata(dmem_wdata), .rdata(jad_rdata),
+        .pin_set(pin_set), .pin_clr(pin_clr), .pin_tgl(pin_tgl)
+    );
+
     assign rdata = sel_gpio  ? gpio_rdata :
                    sel_pwm   ? pwm_rdata  :
                    sel_uart  ? uart_rdata :
+                   sel_tim0  ? tim0_rdata :
+                   sel_tim1  ? tim1_rdata :
+                   sel_jad   ? jad_rdata  :
                    is_periph ? 32'd0      : dmem_rdata;
 
 endmodule

@@ -21,8 +21,14 @@ module siroc_gpio (
     input  wire [31:0] wdata,
     output reg  [31:0] rdata,
 
+    // Perintah dari keluaran terjadwal, untuk register OUT
+    input  wire [7:0]  hw_set,
+    input  wire [7:0]  hw_clr,
+    input  wire [7:0]  hw_tgl,
+
     input  wire [4:0]  alt,        // sinyal periferal untuk pin 0..4
     input  wire [7:0]  pin_in,
+    output wire [7:0]  pin_sync,   // pin_in yang sudah selaras dengan clk
     output wire [7:0]  pin_out,
     output wire [7:0]  pin_oe
 );
@@ -37,26 +43,36 @@ module siroc_gpio (
         sync1 <= pin_in;
         sync2 <= sync1;
     end
+    assign pin_sync = sync2;
 
     // Semua register di sini muat dalam byte terbawah.
     wire       we = sel && wmask[0];
     wire [7:0] w  = wdata[7:0];
+
+    // Tulisan CPU ke OUT
+    reg [7:0] cpu_out;
+    always @(*) begin
+        cpu_out = out;
+        if (we)
+            case (addr)
+                6'd0: cpu_out = w;
+                6'd3: cpu_out = out | w;
+                6'd4: cpu_out = out & ~w;
+                6'd5: cpu_out = out ^ w;
+                default: ;
+            endcase
+    end
 
     always @(posedge clk) begin
         if (!rst_n) begin
             out  <= 8'd0;
             dir  <= 8'd0;          // setelah reset semua pin menjadi masukan (aman)
             func <= 5'd0;
-        end else if (we) begin
-            case (addr)
-                6'd0: out  <= w;
-                6'd1: dir  <= w;
-                6'd3: out  <= out | w;
-                6'd4: out  <= out & ~w;
-                6'd5: out  <= out ^ w;
-                6'd6: func <= w[4:0];
-                default: ;
-            endcase
+        end else begin
+            // Di detak yang sama: CPU dulu, lalu jadwal (nyala, mati, balik).
+            out <= ((cpu_out | hw_set) & ~hw_clr) ^ hw_tgl;
+            if (we && addr == 6'd1) dir  <= w;
+            if (we && addr == 6'd6) func <= w[4:0];
         end
     end
 

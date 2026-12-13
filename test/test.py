@@ -7,6 +7,8 @@ from cocotb.triggers import ClockCycles, FallingEdge, Timer
 # Isi flash:
 #   demo.s       LED bernapas di uo[0], dan ui[4] menyalakan uo[5]
 #   uart_halo.s  kirim salam lewat UART, lalu kembalikan setiap huruf yang diterima
+#   ukur_pulsa.s ukur pulsa di ui[2] dengan timer 16 bit, kirim hasilnya lewat UART
+#   jadwal.s     pulsa 100 detak di uo[5], tepat setiap 10.000 detak
 #
 # Jamnya 5 MHz, bukan 40 MHz: pada uji gerbang, tiap sel diberi tunda 1 ns yang
 # bukan tunda aslinya. Kecepatan sebenarnya diperiksa oleh analisis timing.
@@ -14,11 +16,14 @@ from cocotb.triggers import ClockCycles, FallingEdge, Timer
 BIT_NS = round(40e6 / 115200 * 200)
 
 
-async def start(dut, uart=0):
-    dut.use_uart.value = uart
+DEMO, UART, PULSE, SCHEDULE = 0, 1, 2, 3
+
+
+async def start(dut, program=DEMO):
+    dut.program_id.value = program
     cocotb.start_soon(Clock(dut.clk, 200, unit="ns").start())
     dut.ena.value = 1
-    dut.ui_in.value = 8 if uart else 0     # kabel RX yang diam bernilai 1
+    dut.ui_in.value = 8 if program == UART else 0     # kabel RX yang diam bernilai 1
     dut.uio_in.value = 0
     dut.rst_n.value = 0
     await ClockCycles(dut.clk, 10)
@@ -96,7 +101,7 @@ async def uart_write(dut, data):
 
 @cocotb.test()
 async def test_uart(dut):
-    errors_before = await start(dut, uart=1)
+    errors_before = await start(dut, UART)
     while not int(dut.uo_out.value) >> 4 & 1:      # sebelum FUNC diatur, pin masih 0
         await FallingEdge(dut.clk)
     greeting = await uart_read(dut, 17)
@@ -106,4 +111,44 @@ async def test_uart(dut):
     reader = cocotb.start_soon(uart_read(dut, 5))
     await uart_write(dut, b"Uji1!")
     assert await reader == b"Uji1!"
+    assert int(dut.board.errors.value) == errors_before, "aturan SPI dilanggar"
+
+
+@cocotb.test()
+async def test_pulse_width(dut):
+    errors_before = await start(dut, PULSE)
+    while not int(dut.uo_out.value) >> 4 & 1:
+        await FallingEdge(dut.clk)
+    await ClockCycles(dut.clk, 1000)
+    for width in (1, 1000, 0x2BCD):
+        await FallingEdge(dut.clk)
+        dut.ui_in.value = 4
+        await ClockCycles(dut.clk, width)
+        await FallingEdge(dut.clk)
+        dut.ui_in.value = 0
+        answer = await uart_read(dut, 5)
+        dut._log.info(f"Pulsa {width} detak, jawaban {answer}")
+        assert answer == b"%04X\n" % width
+        await ClockCycles(dut.clk, 1000)
+    assert int(dut.board.errors.value) == errors_before, "aturan SPI dilanggar"
+
+
+@cocotb.test()
+async def test_scheduled_output(dut):
+    errors_before = await start(dut, SCHEDULE)
+
+    async def wait_level(level):
+        """Jumlah detak sampai uo[5] bernilai level."""
+        for n in range(1, 30000):
+            await FallingEdge(dut.clk)
+            if (int(dut.uo_out.value) >> 5 & 1) == level:
+                return n
+        assert False, f"uo[5] tidak pernah menjadi {level}"
+
+    await wait_level(1)
+    for _ in range(4):
+        high = await wait_level(0)
+        low = await wait_level(1)
+        dut._log.info(f"Pulsa {high} detak, jarak {high + low} detak")
+        assert (high, high + low) == (100, 10000)
     assert int(dut.board.errors.value) == errors_before, "aturan SPI dilanggar"

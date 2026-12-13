@@ -5,11 +5,19 @@
 // membaca dua register dan menulis satu register.
 //
 //  - Baca : langsung, tanpa menunggu clk.
-//  - Tulis: terjadi saat clk naik, jika we = 1.
+//  - Tulis: di paruh kedua detak (clk = 0), jika we = 1.
 //  - x0   : selalu 0. Tulisan ke x0 diabaikan.
-//  - Membaca register yang sedang ditulis memberi nilai LAMA sampai clk naik.
 //  - Tidak ada reset: isi awal x1..x15 tidak menentu, program wajib mengisinya
 //    dulu. RISC-V mengizinkan ini, dan luasnya jadi lebih kecil.
+//
+// Isinya disimpan di latch, bukan flip-flop. Latch ibarat pintu: selama terbuka,
+// nilainya mengikuti wdata; begitu ditutup, nilai terakhir tersimpan. Luasnya sekitar
+// setengah flip-flop dengan pemilih "tahan atau tulis".
+//
+// Syaratnya: we, rd, dan wdata harus datang langsung dari flip-flop (clk naik).
+// Ketiganya berubah sesaat setelah clk naik, saat semua pintu tertutup, lalu sudah
+// tenang ketika pintunya dibuka pada clk turun. Pintu menutup lagi saat clk naik,
+// sebelum nilai berikutnya datang.
 
 `default_nettype none
 
@@ -24,15 +32,22 @@ module siroc_regfile (
     output wire [31:0] rdata2
 );
 
-    // Hanya 15 register yang disimpan. x0 tidak butuh flip-flop.
-    reg [31:0] regs [1:15];
+    // Hanya 15 register yang disimpan. x0 tidak butuh tempat.
+    wire [31:0] regs [0:15];
+    assign regs[0] = 32'd0;
 
-    always @(posedge clk)
-        if (we && rd != 4'd0)
-            regs[rd] <= wdata;
+    genvar g;
+    generate
+        for (g = 1; g < 16; g = g + 1) begin : simpan
+            wire       buka = !clk && we && rd == g;
+            reg [31:0] nilai;
+            always_latch if (buka) nilai = wdata;
+            assign regs[g] = nilai;
+        end
+    endgenerate
 
-    assign rdata1 = (rs1 == 4'd0) ? 32'd0 : regs[rs1];
-    assign rdata2 = (rs2 == 4'd0) ? 32'd0 : regs[rs2];
+    assign rdata1 = regs[rs1];
+    assign rdata2 = regs[rs2];
 
 endmodule
 

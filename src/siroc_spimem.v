@@ -40,7 +40,8 @@ module siroc_spimem (
                      XFER   = 3'd1,   // geser bit
                      STOP   = 3'd2,   // naikkan CS
                      DECODE = 3'd3,   // CPU tahap 1
-                     EXEC   = 3'd4;   // CPU tahap 2
+                     HITUNG = 3'd4,   // CPU tahap 2 (ALU)
+                     EXEC   = 3'd5;   // CPU tahap 3
 
     reg [2:0]  state;
     reg        data_phase;   // 0 = mengambil instruksi, 1 = akses data
@@ -59,7 +60,7 @@ module siroc_spimem (
     wire write  = (dmem_wmask != 4'b0000);
     wire need   = dmem_re || (write && is_ram);
 
-    // Tahap 3 CPU butuh satu detak setelah EXEC; saat itu kita baru mulai mengambil
+    // Tahap 4 CPU butuh satu detak setelah EXEC; saat itu kita baru mulai mengambil
     // instruksi berikutnya, jadi CPU pasti sudah siap ketika DECODE tiba.
     assign imem_ready = (state == DECODE);
     assign stall = !(state == EXEC && (!need || data_phase));
@@ -128,7 +129,8 @@ module siroc_spimem (
                     end
                 end
 
-                DECODE: state <= EXEC;
+                DECODE: state <= HITUNG;
+                HITUNG: state <= EXEC;
 
                 default: begin   // EXEC
                     data_phase <= need && !data_phase;

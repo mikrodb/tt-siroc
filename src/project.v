@@ -1,9 +1,10 @@
 /*
- * SiroC: mikrokontroler RISC-V RV32E dengan GPIO, PWM 4 kanal, dan UART
+ * SiroC: mikrokontroler RISC-V RV32E dengan GPIO, PWM 4 kanal, UART, 2 timer, dan keluaran terjadwal
  * SPDX-License-Identifier: Apache-2.0
  *
  * Modul teratas dengan susunan pin Tiny Tapeout.
- *   ui_in   masukan GPIO 0..7 (pin 3 juga UART RX)
+ *   ui_in   masukan GPIO 0..7 (pin 0 dan 1 juga langkah timer 0 dan 1,
+ *           pin 2 pencatat timer 1, pin 3 UART RX)
  *   uo_out  keluaran GPIO 0..7 (pin 0..3 bisa menjadi PWM, pin 4 UART TX)
  *   uio     flash dan PSRAM, sesuai papan QSPI Pmod
  * Pin Tiny Tapeout searah, jadi register DIR tidak berpengaruh di chip ini.
