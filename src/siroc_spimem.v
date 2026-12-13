@@ -2,8 +2,9 @@
 //
 // Untuk tiap instruksi:
 //   1. ambil instruksi 32 bit dari flash
-//   2. jika instruksinya lb/lh/lw/sb/sh/sw ke memori luar, lakukan akses itu
-//   3. stall = 0 selama satu detak: CPU menyelesaikan instruksinya
+//   2. imem_ready = 1 selama satu detak: CPU membaca instruksi dan registernya
+//   3. jika instruksinya lb/lh/lw/sb/sh/sw ke memori luar, lakukan akses itu
+//   4. stall = 0 selama satu detak: CPU menyelesaikan instruksinya
 //
 // SPI mode 0, SCK = clk / 2, perintah 03h (baca) dan 02h (tulis) dengan alamat
 // 24 bit. Satu instruksi butuh sekitar 130 detak. Sederhana dulu; versi 4 jalur
@@ -19,6 +20,7 @@ module siroc_spimem (
     // Sisi CPU
     input  wire [31:0] imem_addr,
     output reg  [31:0] imem_rdata,
+    output wire        imem_ready,
     input  wire [31:0] dmem_addr,
     input  wire        dmem_re,
     input  wire [3:0]  dmem_wmask,
@@ -34,12 +36,13 @@ module siroc_spimem (
     input  wire        miso
 );
 
-    localparam [1:0] START = 2'd0,   // siapkan perintah, CS masih tinggi
-                     XFER  = 2'd1,   // geser bit
-                     STOP  = 2'd2,   // naikkan CS
-                     EXEC  = 2'd3;   // instruksi siap, CPU bekerja
+    localparam [2:0] START  = 3'd0,   // siapkan perintah, CS masih tinggi
+                     XFER   = 3'd1,   // geser bit
+                     STOP   = 3'd2,   // naikkan CS
+                     DECODE = 3'd3,   // CPU tahap 1
+                     EXEC   = 3'd4;   // CPU tahap 2
 
-    reg [1:0]  state;
+    reg [2:0]  state;
     reg        data_phase;   // 0 = mengambil instruksi, 1 = akses data
     reg        header;       // sedang mengirim perintah + alamat
     reg [4:0]  left;         // sisa bit dikurangi satu
@@ -56,6 +59,9 @@ module siroc_spimem (
     wire write  = (dmem_wmask != 4'b0000);
     wire need   = dmem_re || (write && is_ram);
 
+    // Tahap 3 CPU butuh satu detak setelah EXEC; saat itu kita baru mulai mengambil
+    // instruksi berikutnya, jadi CPU pasti sudah siap ketika DECODE tiba.
+    assign imem_ready = (state == DECODE);
     assign stall = !(state == EXEC && (!need || data_phase));
 
     always @(posedge clk) begin
@@ -114,11 +120,17 @@ module siroc_spimem (
                 STOP: begin
                     flash_cs_n <= 1'b1;
                     ram_cs_n   <= 1'b1;
-                    if (!data_phase) imem_rdata <= received;
-                    state <= EXEC;
+                    if (data_phase)
+                        state <= EXEC;
+                    else begin
+                        imem_rdata <= received;
+                        state      <= DECODE;
+                    end
                 end
 
-                EXEC: begin
+                DECODE: state <= EXEC;
+
+                default: begin   // EXEC
                     data_phase <= need && !data_phase;
                     state      <= START;
                 end

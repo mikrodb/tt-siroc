@@ -32,7 +32,10 @@ module siroc_alu (
     // a - b dihitung sebagai a + (~b) + 1 (komplemen dua).
     // Hanya ADD yang tidak mengurangi.
     wire        sub = (funct3 != 3'b000) || alt;
-    wire [32:0] sum = {1'b0, a} + {1'b0, b ^ {32{sub}}} + {32'b0, sub};
+    // "+ 1" dititipkan lewat satu bit tambahan di bawah: 1 + sub menghasilkan
+    // carry tepat saat sub = 1. Dengan begitu cukup satu penjumlah, bukan dua.
+    wire [33:0] total = {1'b0, a, 1'b1} + {1'b0, b ^ {32{sub}}, sub};
+    wire [32:0] sum   = total[33:1];
 
     // Saat mengurangi, carry = 0 berarti a < b (tak bertanda).
     // Untuk bilangan bertanda: jika tandanya berbeda, yang negatif lebih kecil.

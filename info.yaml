@@ -3,7 +3,7 @@ project:
   title:        "SiroC RISC-V Microcontroller"
   author:       "mikrodb"
   discord:      ""
-  description:  "RV32E microcontroller with GPIO and 4-channel glitch-free PWM, running from external flash"
+  description:  "RV32E microcontroller with GPIO, 4-channel glitch-free PWM and UART, running from external flash"
   language:     "Verilog"
   clock_hz:     40000000
   tiles: "3x2"
@@ -18,12 +18,13 @@ project:
     - "siroc_alu.v"
     - "siroc_gpio.v"
     - "siroc_pwm.v"
+    - "siroc_uart.v"
 
 pinout:
   ui[0]: "GPIO in 0"
   ui[1]: "GPIO in 1"
   ui[2]: "GPIO in 2"
-  ui[3]: "GPIO in 3"
+  ui[3]: "GPIO in 3 / UART RX"
   ui[4]: "GPIO in 4"
   ui[5]: "GPIO in 5"
   ui[6]: "GPIO in 6"
@@ -33,7 +34,7 @@ pinout:
   uo[1]: "GPIO out 1 / PWM 1"
   uo[2]: "GPIO out 2 / PWM 2"
   uo[3]: "GPIO out 3 / PWM 3"
-  uo[4]: "GPIO out 4"
+  uo[4]: "GPIO out 4 / UART TX"
   uo[5]: "GPIO out 5"
   uo[6]: "GPIO out 6"
   uo[7]: "GPIO out 7"

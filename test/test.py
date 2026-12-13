@@ -2,18 +2,23 @@
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import ClockCycles, FallingEdge
+from cocotb.triggers import ClockCycles, FallingEdge, Timer
 
-# Flash berisi demo.s: LED bernapas di uo[0], dan ui[4] menyalakan uo[5].
+# Isi flash:
+#   demo.s       LED bernapas di uo[0], dan ui[4] menyalakan uo[5]
+#   uart_halo.s  kirim salam lewat UART, lalu kembalikan setiap huruf yang diterima
 #
 # Jamnya 5 MHz, bukan 40 MHz: pada uji gerbang, tiap sel diberi tunda 1 ns yang
 # bukan tunda aslinya. Kecepatan sebenarnya diperiksa oleh analisis timing.
+# Lama satu bit UART ikut diperpanjang 8 kali.
+BIT_NS = round(40e6 / 115200 * 200)
 
 
-async def start(dut):
+async def start(dut, uart=0):
+    dut.use_uart.value = uart
     cocotb.start_soon(Clock(dut.clk, 200, unit="ns").start())
     dut.ena.value = 1
-    dut.ui_in.value = 0
+    dut.ui_in.value = 8 if uart else 0     # kabel RX yang diam bernilai 1
     dut.uio_in.value = 0
     dut.rst_n.value = 0
     await ClockCycles(dut.clk, 10)
@@ -58,4 +63,47 @@ async def test_button(dut):
         await ClockCycles(dut.clk, 4000)
         await FallingEdge(dut.clk)
         assert int(dut.uo_out.value) >> 1 == (0x10 if pins & 0x10 else 0), f"ui_in={pins:#x}"
+    assert int(dut.board.errors.value) == errors_before, "aturan SPI dilanggar"
+
+
+async def uart_read(dut, count):
+    """Terima byte dari uo[4], tiap bit dicicipi di tengahnya."""
+    tx = lambda: int(dut.uo_out.value) >> 4 & 1
+    data = bytearray()
+    while len(data) < count:
+        for _ in range(60000):
+            await FallingEdge(dut.clk)
+            if not tx():
+                break
+        else:
+            raise AssertionError(f"UART diam setelah {bytes(data)}")
+        await Timer(BIT_NS // 2, unit="ns")
+        bits = [tx()]
+        for _ in range(9):
+            await Timer(BIT_NS, unit="ns")
+            bits.append(tx())
+        assert bits[0] == 0 and bits[9] == 1, f"bingkai UART salah: {bits}"
+        data.append(sum(bit << i for i, bit in enumerate(bits[1:9])))
+    return bytes(data)
+
+
+async def uart_write(dut, data):
+    for byte in data:
+        for bit in [0] + [byte >> i & 1 for i in range(8)] + [1]:
+            dut.ui_in.value = bit << 3
+            await Timer(BIT_NS, unit="ns")
+
+
+@cocotb.test()
+async def test_uart(dut):
+    errors_before = await start(dut, uart=1)
+    while not int(dut.uo_out.value) >> 4 & 1:      # sebelum FUNC diatur, pin masih 0
+        await FallingEdge(dut.clk)
+    greeting = await uart_read(dut, 17)
+    dut._log.info(f"Diterima: {greeting}")
+    assert greeting == b"Halo dari SiroC\r\n"
+
+    reader = cocotb.start_soon(uart_read(dut, 5))
+    await uart_write(dut, b"Uji1!")
+    assert await reader == b"Uji1!"
     assert int(dut.board.errors.value) == errors_before, "aturan SPI dilanggar"

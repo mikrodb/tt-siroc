@@ -2,8 +2,8 @@
 
 # SiroC
 
-Mikrokontroler RISC-V 32-bit (RV32E) rancangan sendiri, dengan GPIO dan PWM 4 kanal
-tanpa pulsa tanggung, untuk [Tiny Tapeout](https://tinytapeout.com).
+Mikrokontroler RISC-V 32-bit (RV32E) rancangan sendiri, dengan GPIO, PWM 4 kanal
+tanpa pulsa tanggung, dan UART, untuk [Tiny Tapeout](https://tinytapeout.com).
 
 Status: percobaan layout. Penjelasan lengkap ada di [docs/info.md](docs/info.md).
 Dibuat dari template Verilog resmi Tiny Tapeout (Apache-2.0).

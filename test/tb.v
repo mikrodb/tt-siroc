@@ -36,7 +36,11 @@ module tb ();
       .mosi      (uio_out[1]),
       .miso      (miso)
   );
-  initial $readmemh("demo_bytes.hex", board.flash);
+  // The flash holds demo.s, or uart_halo.s when use_uart = 1.
+  reg use_uart;
+  always @(use_uart)
+    if (use_uart) $readmemh("uart_bytes.hex", board.flash);
+    else          $readmemh("demo_bytes.hex", board.flash);
 
   tt_um_mikrodb_siroc user_project (
 

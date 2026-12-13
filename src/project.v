@@ -1,10 +1,10 @@
 /*
- * SiroC: mikrokontroler RISC-V RV32E dengan GPIO dan PWM 4 kanal
+ * SiroC: mikrokontroler RISC-V RV32E dengan GPIO, PWM 4 kanal, dan UART
  * SPDX-License-Identifier: Apache-2.0
  *
  * Modul teratas dengan susunan pin Tiny Tapeout.
- *   ui_in   masukan GPIO 0..7
- *   uo_out  keluaran GPIO 0..7 (pin 0..3 bisa menjadi PWM)
+ *   ui_in   masukan GPIO 0..7 (pin 3 juga UART RX)
+ *   uo_out  keluaran GPIO 0..7 (pin 0..3 bisa menjadi PWM, pin 4 UART TX)
  *   uio     flash dan PSRAM, sesuai papan QSPI Pmod
  * Pin Tiny Tapeout searah, jadi register DIR tidak berpengaruh di chip ini.
  */
@@ -27,13 +27,13 @@ module tt_um_mikrodb_siroc (
     always @(posedge clk) rst_sync <= {rst_sync[0], rst_n};
     wire rst = rst_sync[1];
 
-    wire        stall, halted, dmem_re;
+    wire        imem_ready, stall, halted, dmem_re;
     wire [31:0] imem_addr, imem_rdata, dmem_addr, dmem_wdata, dmem_rdata;
     wire [3:0]  dmem_wmask;
     wire        flash_cs_n, ram_cs_n, sck, mosi;
 
     siroc_soc u_soc (
-        .clk(clk), .rst_n(rst), .stall(stall),
+        .clk(clk), .rst_n(rst), .imem_ready(imem_ready), .stall(stall), .retire(),
         .imem_addr(imem_addr), .imem_rdata(imem_rdata),
         .dmem_addr(dmem_addr), .dmem_re(dmem_re), .dmem_wmask(dmem_wmask),
         .dmem_wdata(dmem_wdata), .dmem_rdata(dmem_rdata),
@@ -43,7 +43,7 @@ module tt_um_mikrodb_siroc (
 
     siroc_spimem u_spimem (
         .clk(clk), .rst_n(rst), .halted(halted),
-        .imem_addr(imem_addr), .imem_rdata(imem_rdata),
+        .imem_addr(imem_addr), .imem_rdata(imem_rdata), .imem_ready(imem_ready),
         .dmem_addr(dmem_addr), .dmem_re(dmem_re), .dmem_wmask(dmem_wmask),
         .dmem_wdata(dmem_wdata), .dmem_rdata(dmem_rdata), .stall(stall),
         .flash_cs_n(flash_cs_n), .ram_cs_n(ram_cs_n),

@@ -1,11 +1,16 @@
-// Inti CPU SiroC: RV32E, satu instruksi per detak.
+// Inti CPU SiroC: RV32E, tiga tahap per instruksi.
 //
-// Dalam satu detak:
-//   ambil instruksi -> decoder -> baca register -> ALU -> memori -> tulis hasil
-// Saat clk naik, hasil disimpan dan PC pindah ke instruksi berikutnya.
+//   tahap 1 (exec = 0): instruksi -> decoder -> baca register -> [simpan]
+//   tahap 2 (exec = 1): [simpan] -> ALU -> memori -> [hasil], PC pindah
+//   tahap 3 (wb_we = 1): [hasil] -> register CPU, hanya jika ada yang ditulis
 //
-// stall = 1 : memori belum siap. CPU menahan semuanya; akses memori dianggap
-//             terjadi hanya pada clk naik ketika stall = 0.
+// Ketiganya tidak tumpang tindih: instruksi berikutnya baru dibaca setelah yang
+// sekarang selesai, jadi tidak ada konflik data. Tujuannya memendekkan jalur
+// sinyal per detak, bukan menambah jumlah instruksi per detak.
+//
+// imem_ready = 1 : imem_rdata sudah sah. Nilainya harus tetap sampai selesai.
+// stall = 1      : memori data belum siap, tahap 2 menunggu. Akses memori
+//                  terjadi hanya pada clk naik ketika retire = 1.
 // halted    : CPU berhenti sampai reset. Penyebabnya ECALL/EBREAK (trap = 0)
 //             atau kesalahan (trap = 1): instruksi tidak dikenal atau alamat
 //             yang tidak rata (misalnya lw dari alamat 2).
@@ -15,6 +20,7 @@
 module siroc_core (
     input  wire        clk,
     input  wire        rst_n,
+    input  wire        imem_ready,
     input  wire        stall,
 
     // Memori program
@@ -28,6 +34,7 @@ module siroc_core (
     output wire [31:0] dmem_wdata,
     input  wire [31:0] dmem_rdata,
 
+    output wire        retire,      // satu instruksi selesai pada clk naik ini
     output reg         halted,
     output reg         trap
 );
@@ -35,38 +42,76 @@ module siroc_core (
     reg [31:0] pc;
     assign imem_addr = pc;
 
-    // --- Decoder ---
-    wire [3:0]  rd, rs1, rs2, alu_op;
+    // ======================= Tahap 1 =======================
+
+    // --- Decoder --- (akhiran _d: hasil decoder, belum disimpan)
+    wire [3:0]  rd_d, rs1, rs2, alu_op_d;
     wire [31:0] imm;
-    wire [2:0]  funct3;
-    wire        alu_a_pc, alu_b_imm, reg_we;
-    wire        is_load, is_store, is_branch, is_jal, is_jalr, is_system, illegal;
+    wire [2:0]  funct3_d;
+    wire        alu_a_pc, alu_b_imm, reg_we_d;
+    wire        is_load_d, is_store_d, is_branch_d, is_jal, is_jalr, is_system_d, illegal_d;
 
     siroc_decoder u_decoder (
-        .instr(imem_rdata), .rd(rd), .rs1(rs1), .rs2(rs2), .imm(imm), .funct3(funct3),
-        .alu_op(alu_op), .alu_a_pc(alu_a_pc), .alu_b_imm(alu_b_imm), .reg_we(reg_we),
-        .is_load(is_load), .is_store(is_store), .is_branch(is_branch), .is_jal(is_jal),
-        .is_jalr(is_jalr), .is_system(is_system), .illegal(illegal)
+        .instr(imem_rdata), .rd(rd_d), .rs1(rs1), .rs2(rs2), .imm(imm), .funct3(funct3_d),
+        .alu_op(alu_op_d), .alu_a_pc(alu_a_pc), .alu_b_imm(alu_b_imm), .reg_we(reg_we_d),
+        .is_load(is_load_d), .is_store(is_store_d), .is_branch(is_branch_d), .is_jal(is_jal),
+        .is_jalr(is_jalr), .is_system(is_system_d), .illegal(illegal_d)
     );
 
     // --- Register ---
     wire [31:0] rdata1, rdata2;
-    reg  [31:0] wdata;
-    wire        commit;  // instruksi ini benar-benar diselesaikan
+    reg  [31:0] wb_data;
+    reg  [3:0]  wb_rd;
+    reg         wb_we;
+
+    // --- Register antara tahap 1 dan 2 ---
+    // Diisi setiap detak, tanpa syarat: selama tahap 2 berlangsung, instruksi dan
+    // isi register CPU tidak berubah, jadi nilainya juga tidak berubah.
+    reg [31:0] a, b;        // masukan ALU
+    reg [31:0] extra;       // cabang: jarak lompat, store: data yang ditulis
+    reg [3:0]  rd, alu_op;
+    reg [2:0]  funct3;
+    reg        reg_we, is_load, is_store, is_branch, jump, is_system, illegal;
+
+    always @(posedge clk) begin
+        a         <= alu_a_pc ? pc : rdata1;
+        b         <= alu_b_imm ? imm : rdata2;
+        extra     <= is_branch_d ? imm : rdata2;
+        rd        <= rd_d;
+        alu_op    <= alu_op_d;
+        funct3    <= funct3_d;
+        reg_we    <= reg_we_d;
+        is_load   <= is_load_d;
+        is_store  <= is_store_d;
+        is_branch <= is_branch_d;
+        jump      <= is_jal || is_jalr;
+        is_system <= is_system_d;
+        illegal   <= illegal_d;
+    end
+
+    // wb_we = 1: hasil sebelumnya sedang ditulis, jadi pembacaan register ditunda.
+    reg exec;               // 1 = tahap 2
+
+    always @(posedge clk) begin
+        if (!rst_n)     exec <= 1'b0;
+        else if (!exec) exec <= imem_ready && !halted && !wb_we;
+        else            exec <= stall;
+    end
+
+    assign retire = exec && !stall;
 
     siroc_regfile u_regfile (
-        .clk(clk), .we(commit && reg_we), .rd(rd), .wdata(wdata),
+        .clk(clk), .we(wb_we), .rd(wb_rd), .wdata(wb_data),
         .rs1(rs1), .rs2(rs2), .rdata1(rdata1), .rdata2(rdata2)
     );
+
+    // ======================= Tahap 2 =======================
 
     // --- ALU ---
     wire [31:0] alu_y;
 
     siroc_alu u_alu (
-        .a(alu_a_pc ? pc : rdata1),
-        .b(alu_b_imm ? imm : rdata2),
-        .op(alu_op),
-        .y(alu_y)
+        .a(a), .b(b), .op(alu_op), .y(alu_y)
     );
 
     // --- PC berikutnya ---
@@ -74,9 +119,8 @@ module siroc_core (
     // funct3[0] = 1 membalik syaratnya (BNE, BGE, BGEU).
     wire        cond  = funct3[2] ? alu_y[0] : (alu_y == 32'd0);
     wire        taken = is_branch && (cond != funct3[0]);
-    wire        jump  = is_jal || is_jalr;
     wire [31:0] pc_plus4 = pc + 32'd4;
-    wire [31:0] target   = jump ? {alu_y[31:1], 1'b0} : pc + imm;
+    wire [31:0] target   = jump ? {alu_y[31:1], 1'b0} : pc + extra;
     wire        redirect = jump || taken;
 
     // --- Alamat tidak rata ---
@@ -86,8 +130,7 @@ module siroc_core (
     wire bad_pc  = redirect && target[1];
 
     wire fault  = illegal || bad_mem || bad_pc;
-    wire active = rst_n && !halted;
-    assign commit = active && !stall && !fault;
+    wire commit = retire && !fault;     // selesai tanpa kesalahan
 
     // --- Memori data ---
     // Byte dan setengah kata disalin ke semua jalur; wmask memilih yang dipakai.
@@ -95,10 +138,10 @@ module siroc_core (
     reg  [3:0] mask;
 
     assign dmem_addr  = alu_y;
-    assign dmem_re    = active && is_load && !fault;
-    assign dmem_wmask = (active && is_store && !fault) ? mask : 4'b0000;
-    assign dmem_wdata = (funct3[1:0] == 2'b00) ? {4{rdata2[7:0]}}  :
-                        (funct3[1:0] == 2'b01) ? {2{rdata2[15:0]}} : rdata2;
+    assign dmem_re    = exec && is_load && !fault;
+    assign dmem_wmask = (exec && is_store && !fault) ? mask : 4'b0000;
+    assign dmem_wdata = (funct3[1:0] == 2'b00) ? {4{extra[7:0]}}  :
+                        (funct3[1:0] == 2'b01) ? {2{extra[15:0]}} : extra;
 
     always @(*) begin
         case (funct3[1:0])
@@ -122,11 +165,19 @@ module siroc_core (
         endcase
     end
 
-    // --- Hasil yang ditulis ke register ---
+    // --- Hasil, ditulis ke register di tahap 3 ---
+    reg [31:0] wdata;
+
     always @(*) begin
         if (is_load)   wdata = load_value;
         else if (jump) wdata = pc_plus4;    // alamat kembali
         else           wdata = alu_y;
+    end
+
+    always @(posedge clk) begin
+        wb_data <= wdata;
+        wb_rd   <= rd;
+        wb_we   <= rst_n && commit && reg_we;
     end
 
     // --- Yang diingat CPU (selain isi register) ---
@@ -135,7 +186,7 @@ module siroc_core (
             pc     <= 32'd0;
             halted <= 1'b0;
             trap   <= 1'b0;
-        end else if (!halted && !stall) begin
+        end else if (retire) begin
             if (fault || is_system) begin
                 halted <= 1'b1;             // pc tetap menunjuk penyebabnya
                 trap   <= fault;

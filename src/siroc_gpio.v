@@ -7,7 +7,8 @@
 //   0x0C    SET     tulis 1 = nyalakan bit OUT itu, yang lain tidak berubah
 //   0x10    CLR     tulis 1 = matikan bit OUT itu
 //   0x14    TGL     tulis 1 = balik bit OUT itu
-//   0x18    FUNC    1 = pin dikendalikan PWM (pin 0..3 = kanal 0..3)
+//   0x18    FUNC    1 = pin dikendalikan periferal lain, bukan OUT:
+//                   pin 0..3 = PWM kanal 0..3, pin 4 = UART TX
 
 `default_nettype none
 
@@ -20,14 +21,14 @@ module siroc_gpio (
     input  wire [31:0] wdata,
     output reg  [31:0] rdata,
 
-    input  wire [3:0]  pwm,
+    input  wire [4:0]  alt,        // sinyal periferal untuk pin 0..4
     input  wire [7:0]  pin_in,
     output wire [7:0]  pin_out,
     output wire [7:0]  pin_oe
 );
 
     reg [7:0] out, dir;
-    reg [3:0] func;
+    reg [4:0] func;
 
     // Sinyal luar bisa berubah kapan saja, termasuk tepat saat clk naik.
     // Dua flip-flop berurutan memberi waktu agar nilainya menjadi stabil.
@@ -45,7 +46,7 @@ module siroc_gpio (
         if (!rst_n) begin
             out  <= 8'd0;
             dir  <= 8'd0;          // setelah reset semua pin menjadi masukan (aman)
-            func <= 4'd0;
+            func <= 5'd0;
         end else if (we) begin
             case (addr)
                 6'd0: out  <= w;
@@ -53,7 +54,7 @@ module siroc_gpio (
                 6'd3: out  <= out | w;
                 6'd4: out  <= out & ~w;
                 6'd5: out  <= out ^ w;
-                6'd6: func <= w[3:0];
+                6'd6: func <= w[4:0];
                 default: ;
             endcase
         end
@@ -64,13 +65,13 @@ module siroc_gpio (
             6'd0:    rdata = {24'd0, out};
             6'd1:    rdata = {24'd0, dir};
             6'd2:    rdata = {24'd0, sync2};
-            6'd6:    rdata = {28'd0, func};
+            6'd6:    rdata = {27'd0, func};
             default: rdata = 32'd0;
         endcase
     end
 
-    assign pin_out = {out[7:4], (out[3:0] & ~func) | (pwm & func)};
-    assign pin_oe  = dir | {4'd0, func};
+    assign pin_out = {out[7:5], (out[4:0] & ~func) | (alt & func)};
+    assign pin_oe  = dir | {3'd0, func};
 
 endmodule
 
