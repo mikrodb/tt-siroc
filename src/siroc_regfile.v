@@ -1,8 +1,8 @@
 // Register SiroC: 16 register 32-bit (RV32E), x0 sampai x15.
 //
-// Dua jalur baca dan satu jalur tulis, karena instruksi seperti
+// Satu jalur baca dan satu jalur tulis. Instruksi seperti
 //   add x3, x1, x2
-// membaca dua register dan menulis satu register.
+// membaca dua register, jadi CPU memakai jalur bacanya dua kali.
 //
 //  - Baca : langsung, tanpa menunggu clk.
 //  - Tulis: di paruh kedua detak (clk = 0), jika we = 1.
@@ -26,10 +26,8 @@ module siroc_regfile (
     input  wire        we,      // 1 = tulis
     input  wire [3:0]  rd,      // nomor register tujuan
     input  wire [31:0] wdata,   // data yang ditulis
-    input  wire [3:0]  rs1,     // nomor register yang dibaca, jalur 1
-    input  wire [3:0]  rs2,     // nomor register yang dibaca, jalur 2
-    output wire [31:0] rdata1,
-    output wire [31:0] rdata2
+    input  wire [3:0]  rs,      // nomor register yang dibaca
+    output wire [31:0] rdata
 );
 
     // Hanya 15 register yang disimpan. x0 tidak butuh tempat.
@@ -46,8 +44,7 @@ module siroc_regfile (
         end
     endgenerate
 
-    assign rdata1 = regs[rs1];
-    assign rdata2 = regs[rs2];
+    assign rdata = regs[rs];
 
 endmodule
 

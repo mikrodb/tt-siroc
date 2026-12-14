@@ -2,8 +2,8 @@
 
 SiroC is a small 32-bit microcontroller built around a RISC-V RV32E core.
 
-- **CPU:** RV32E. Once fetched, an instruction takes three clocks: register read,
-  ALU, then memory access. Results are written back while the next fetch starts.
+- **CPU:** RV32E. Once fetched, an instruction takes four clocks: two register
+  reads, ALU, then memory access. Results are written back while the next fetch starts.
   The registers are latches, about half the area of flip-flops with write enable.
 - **Memory:** programs run from external SPI flash, data lives in external PSRAM.
   Plain SPI is used, so one instruction takes about 130 clock cycles.

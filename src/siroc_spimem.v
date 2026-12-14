@@ -39,7 +39,8 @@ module siroc_spimem (
     localparam [2:0] START  = 3'd0,   // siapkan perintah, CS masih tinggi
                      XFER   = 3'd1,   // geser bit
                      STOP   = 3'd2,   // naikkan CS
-                     DECODE = 3'd3,   // CPU tahap 1
+                     DECODE = 3'd3,   // CPU tahap 1, membaca rs1
+                     BACA2  = 3'd6,   // CPU tahap 1, membaca rs2
                      HITUNG = 3'd4,   // CPU tahap 2 (ALU)
                      EXEC   = 3'd5;   // CPU tahap 3
 
@@ -129,7 +130,8 @@ module siroc_spimem (
                     end
                 end
 
-                DECODE: state <= HITUNG;
+                DECODE: state <= BACA2;
+                BACA2:  state <= HITUNG;
                 HITUNG: state <= EXEC;
 
                 default: begin   // EXEC
