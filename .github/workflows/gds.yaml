@@ -5,16 +5,43 @@ on:
   workflow_dispatch:
 
 jobs:
+  # Trial branch only: the same design with several layout settings side by side.
   gds:
     runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: base,     met1: 0,   met2: 0,   density: 60, strategy: AREA 0 }
+          - { name: up-a,     met1: 0.3, met2: 0.2, density: 60, strategy: AREA 0 }
+          - { name: up-b,     met1: 0.5, met2: 0.3, density: 60, strategy: AREA 0 }
+          - { name: up-a-74,  met1: 0.3, met2: 0.2, density: 74, strategy: AREA 0 }
+          - { name: up-a-80,  met1: 0.3, met2: 0.2, density: 80, strategy: AREA 0 }
+          - { name: up-a-ar2, met1: 0.3, met2: 0.2, density: 60, strategy: AREA 2 }
     steps:
       - name: checkout repo
         uses: actions/checkout@v7
         with:
           submodules: recursive
 
+      - name: Apply the trial settings
+        shell: python
+        run: |
+          path = "src/config.json"
+          text = open(path).read()
+          old = '"CLOCK_PERIOD": 20,'
+          assert text.count(old) == 1 and text.count('"PL_TARGET_DENSITY_PCT": 60,') == 1
+          text = text.replace('"PL_TARGET_DENSITY_PCT": 60,', '"PL_TARGET_DENSITY_PCT": ${{ matrix.density }},')
+          text = text.replace(old, old + """
+            "PL_RESIZER_SETUP_SLACK_MARGIN": 0,
+            "CTS_APPLY_NDR": "none",
+            "SYNTH_STRATEGY": "${{ matrix.strategy }}",
+            "GRT_LAYER_ADJUSTMENTS": [0.99, ${{ matrix.met1 }}, ${{ matrix.met2 }}, 0, 0, 0],""")
+          open(path, "w").write(text)
+          print(text)
+
       - name: Build GDS
-        timeout-minutes: 120
+        timeout-minutes: 60
         uses: TinyTapeout/tt-gds-action@ttsky27a
         with:
           pdk: sky130A
@@ -24,7 +51,7 @@ jobs:
         if: ${{ !success() }}
         uses: actions/upload-artifact@v7
         with:
-          name: partial_logs
+          name: partial_logs_${{ matrix.name }}
           path: |
             runs/wokwi/**/*.log
             runs/wokwi/**/*.rpt
