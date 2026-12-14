@@ -20,8 +20,11 @@
 // detak itu yang menjaga datanya; kalau pintu menutup tepat saat clk naik, alat layout
 // terpaksa memasang satu penyangga penunda di setiap bit.
 //
-// we dan rd ditahan oleh lima latch yang hanya terbuka saat clk = 0, supaya keduanya
-// diam selama pintu terbuka. Ini susunan gerbang clock yang umum.
+// Keputusan "pintu mana yang dibuka" ditahan oleh latch kecil yang hanya terbuka saat
+// clk = 0, supaya diam selama pintu terbuka. Tiap register punya penahannya sendiri,
+// jadi clk hanya bertemu satu gerbang AND. Dengan satu penahan bersama sebelum pemilih
+// nomor, sintesis mencampur clk ke dalam pemilih itu, dan pintu register lain sempat
+// terbuka sekejap saat clk turun.
 
 `default_nettype none
 
@@ -38,14 +41,12 @@ module siroc_regfile (
     wire [31:0] regs [0:15];
     assign regs[0] = 32'd0;
 
-    reg       tulis;
-    reg [3:0] tujuan;
-    always_latch if (!clk) {tulis, tujuan} = {we, rd};
-
     genvar g;
     generate
         for (g = 1; g < 16; g = g + 1) begin : simpan
-            wire       buka = clk && tulis && tujuan == g;
+            reg        pilih;
+            always_latch if (!clk) pilih = we && rd == g;
+            wire       buka = clk && pilih;
             reg [31:0] nilai;
             always_latch if (buka) nilai = wdata;
             assign regs[g] = nilai;
