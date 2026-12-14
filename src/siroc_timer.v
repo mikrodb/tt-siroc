@@ -38,7 +38,13 @@ module siroc_timer #(
 
     // Pin luar, sudah diselaraskan dengan clk
     input  wire        ext,        // sumber langkah untuk CLKSEL 6 dan 7
-    input  wire        cap         // pin yang dicatat
+    input  wire        cap,        // pin yang dicatat
+
+    // Aksi otomatis
+    input  wire        hw_restart, // mulai lagi dari 0
+    output wire        ev_wrap,    // kejadian: satu putaran selesai
+    output wire        ev_match,   // kejadian: langkah CMP selesai
+    output wire        ev_cap      // kejadian: COUNT dicatat
 );
 
     reg [2:0]       clksel;
@@ -82,7 +88,12 @@ module siroc_timer #(
     wire             wrap   = tick && at_top;
 
     wire cap_hit = (cap_sel[0] && cap && !cap_old) || (cap_sel[1] && !cap && cap_old);
-    wire restart = cap_hit && cap_clr;
+    wire restart = (cap_hit && cap_clr) || hw_restart;
+    wire at_cmp  = tick && count == cmp;
+
+    assign ev_wrap  = wrap;
+    assign ev_match = at_cmp;
+    assign ev_cap   = cap_hit;
 
     always @(posedge clk) begin
         if (!rst_n) begin
@@ -115,7 +126,7 @@ module siroc_timer #(
 
             // Kejadian baru menang atas penghapusan, supaya tidak ada yang terlewat.
             ovf   <= wrap                   || (ovf   && !(we_status && wdata[0]));
-            match <= (tick && count == cmp) || (match && !(we_status && wdata[1]));
+            match <= at_cmp                 || (match && !(we_status && wdata[1]));
         end
     end
 

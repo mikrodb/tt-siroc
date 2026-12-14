@@ -14,6 +14,9 @@
 // Ciri khas SiroC: PRESC, TOP, dan semua DUTY punya salinan "aktif" yang hanya
 // diperbarui di awal putaran. Nilai baru boleh ditulis kapan saja tanpa pernah
 // menghasilkan pulsa tanggung, dan keempat kanal berubah serentak.
+//
+// Aksi otomatis bisa menghentikan PWM di tengah putaran. CTRL menjadi 0 dan semua kanal
+// mati sampai program menyalakannya lagi.
 
 `default_nettype none
 
@@ -25,6 +28,8 @@ module siroc_pwm (
     input  wire [3:0]  wmask,
     input  wire [31:0] wdata,
     output reg  [31:0] rdata,
+    input  wire        hw_stop,    // aksi otomatis: berhenti sekarang juga
+    output wire        ev_wrap,    // kejadian: satu putaran selesai
     output reg  [3:0]  pwm
 );
 
@@ -44,6 +49,7 @@ module siroc_pwm (
 
     wire tick = (pcnt == act_presc);
     wire wrap = run && tick && (count == act_top);   // detak terakhir satu putaran
+    assign ev_wrap = wrap;
 
     // Tulisan bisa 1, 2, atau 4 byte: byte yang tidak ditulis tetap.
     wire [11:0] keep = ~{{4{wmask[1]}}, {8{wmask[0]}}};
@@ -69,6 +75,7 @@ module siroc_pwm (
                     default: ;
                 endcase
             if (wrap) flag <= 1'b1;   // menang jika bersamaan dengan penghapusan
+            if (hw_stop) run <= 1'b0; // menang atas tulisan program ke CTRL
         end
     end
 
@@ -84,7 +91,7 @@ module siroc_pwm (
 
     always @(posedge clk) begin : counter
         integer i;
-        if (!rst_n || !run) begin
+        if (!rst_n || !run || hw_stop) begin
             pcnt  <= 8'd0;
             count <= 12'd0;
             pwm   <= 4'd0;

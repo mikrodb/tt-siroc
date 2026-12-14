@@ -21,7 +21,7 @@ module siroc_gpio (
     input  wire [31:0] wdata,
     output reg  [31:0] rdata,
 
-    // Perintah dari keluaran terjadwal, untuk register OUT
+    // Perintah dari keluaran terjadwal dan aksi otomatis, untuk register OUT
     input  wire [7:0]  hw_set,
     input  wire [7:0]  hw_clr,
     input  wire [7:0]  hw_tgl,
@@ -69,7 +69,7 @@ module siroc_gpio (
             dir  <= 8'd0;          // setelah reset semua pin menjadi masukan (aman)
             func <= 5'd0;
         end else begin
-            // Di detak yang sama: CPU dulu, lalu jadwal (nyala, mati, balik).
+            // Di detak yang sama: CPU dulu, lalu perangkat keras (nyala, mati, balik).
             out <= ((cpu_out | hw_set) & ~hw_clr) ^ hw_tgl;
             if (we && addr == 6'd1) dir  <= w;
             if (we && addr == 6'd6) func <= w[4:0];

@@ -28,6 +28,7 @@ module siroc_uart (
     input  wire [31:0] wdata,
     output reg  [31:0] rdata,
 
+    output wire        ev_rx,      // kejadian: satu byte masuk antrean
     input  wire        rx,
     output wire        tx
 );
@@ -111,6 +112,7 @@ module siroc_uart (
     wire rx_ready = (count != 3'd0);
     wire push     = rx_last && now && !full;
     wire pop      = re_data && rx_ready;
+    assign ev_rx  = push;
     wire [7:0] head = fifo[rd];                             // byte tertua
 
     always @(posedge clk) begin

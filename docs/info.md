@@ -21,6 +21,11 @@ SiroC is a small 32-bit microcontroller built around a RISC-V RV32E core.
   sets, clears or toggles any of the 8 GPIO outputs on the exact clock given in
   `TIME`, however busy the program is. A time that has already passed is executed
   at once and flagged as late.
+- **Automatic actions:** 2 rules of the form "when this happens, do that", carried
+  out without the CPU. An event is an input pin (rising, falling, high or low), a
+  timer period, compare or capture, a PWM period, or a received UART byte. An
+  action sets, clears or toggles GPIO outputs, stops the PWM, or restarts a timer.
+  A pin takes effect within 3 clocks (75 ns at 40 MHz), even if the CPU has halted.
 
 | Address      | Function                                                      |
 |--------------|---------------------------------------------------------------|
@@ -32,6 +37,7 @@ SiroC is a small 32-bit microcontroller built around a RISC-V RV32E core.
 | `0x40000300` | Timer 0: CTRL, TOP, COUNT, CMP, STATUS                        |
 | `0x40000400` | Timer 1: CTRL, TOP, COUNT, CMP, STATUS, CAPTURE               |
 | `0x40000500` | Schedule: NOW, STATUS, CANCEL; per slot ACT, TIME from 0x10   |
+| `0x40000600` | Actions: STATUS; RULE0-1 from 0x10 (bit fields in `src/siroc_aksi.v`) |
 
 Illegal instructions, misaligned accesses, `ecall` and `ebreak` halt the CPU
 until reset. There are no interrupts, and `DIR` has no effect on this chip
@@ -44,6 +50,7 @@ because the Tiny Tapeout pins are unidirectional.
    over the UART and echoes every character it receives. `test/ukur_pulsa.s`
    measures pulses on `ui[2]` and sends their width in clocks over the UART.
    `test/jadwal.s` makes a 100-clock pulse on `uo[5]` exactly every 10,000 clocks.
+   `test/darurat.s` runs a PWM on `uo[0]` that a button on `ui[5]` stops.
 2. Make sure the flash and PSRAM are in normal SPI mode, not QPI.
 3. Apply a clock, hold `rst_n` low for a few cycles, then release it.
 

@@ -9,6 +9,7 @@ from cocotb.triggers import ClockCycles, FallingEdge, Timer
 #   uart_halo.s  kirim salam lewat UART, lalu kembalikan setiap huruf yang diterima
 #   ukur_pulsa.s ukur pulsa di ui[2] dengan timer 16 bit, kirim hasilnya lewat UART
 #   jadwal.s     pulsa 100 detak di uo[5], tepat setiap 10.000 detak
+#   darurat.s    ui[5] mematikan PWM di uo[0] dan menyalakan uo[6] tanpa CPU
 #
 # Jamnya 5 MHz, bukan 40 MHz: pada uji gerbang, tiap sel diberi tunda 1 ns yang
 # bukan tunda aslinya. Kecepatan sebenarnya diperiksa oleh analisis timing.
@@ -16,7 +17,7 @@ from cocotb.triggers import ClockCycles, FallingEdge, Timer
 BIT_NS = round(40e6 / 115200 * 200)
 
 
-DEMO, UART, PULSE, SCHEDULE = 0, 1, 2, 3
+DEMO, UART, PULSE, SCHEDULE, EMERGENCY = range(5)
 
 
 async def start(dut, program=DEMO):
@@ -151,4 +152,37 @@ async def test_scheduled_output(dut):
         low = await wait_level(1)
         dut._log.info(f"Pulsa {high} detak, jarak {high + low} detak")
         assert (high, high + low) == (100, 10000)
+    assert int(dut.board.errors.value) == errors_before, "aturan SPI dilanggar"
+
+
+@cocotb.test()
+async def test_emergency_stop(dut):
+    errors_before = await start(dut, EMERGENCY)
+    out = lambda bit: int(dut.uo_out.value) >> bit & 1
+
+    async def motor_on_time(clocks=1000):
+        """Berapa detak PWM menyala selama itu."""
+        on = 0
+        for _ in range(clocks):
+            await FallingEdge(dut.clk)
+            on += out(0)
+        return on
+
+    for press in range(5):
+        # Penekanan kelima terjadi setelah CPU berhenti (ebreak).
+        await ClockCycles(dut.clk, 6000)
+        assert await motor_on_time() == 500
+        assert not out(6)
+
+        dut.ui_in.value = 1 << 5            # tepat setelah clk turun
+        await ClockCycles(dut.clk, 3)
+        await FallingEdge(dut.clk)
+        assert out(6) and not out(0), "aksi otomatis lebih lama dari 3 detak"
+        assert await motor_on_time(3000) == 0
+        # Pin 5 dinyalakan program, jadi hanya berubah selama CPU masih berjalan.
+        assert out(5) == (press < 4)
+        dut.ui_in.value = 0
+    await ClockCycles(dut.clk, 3000)
+    assert await motor_on_time() == 0       # tidak ada program yang menyalakannya lagi
+    dut._log.info("Tombol darurat bekerja, juga setelah CPU berhenti")
     assert int(dut.board.errors.value) == errors_before, "aturan SPI dilanggar"
