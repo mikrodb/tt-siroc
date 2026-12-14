@@ -1,9 +1,9 @@
-// Inti CPU SiroC: RV32E, empat tahap per instruksi.
+// Inti CPU SiroC: RV32E, tiga tahap per instruksi.
 //
 //   tahap 1 (2 detak):  instruksi -> decoder -> baca rs1, lalu rs2 -> [simpan]
 //   tahap 2 (exec = 1): [simpan] -> ALU -> [hasil ALU]
 //   tahap 3 (mem = 1):  [hasil ALU] -> memori dan periferal -> [hasil], PC pindah
-//   tahap 4 (wb_we = 1): [hasil] -> register CPU, hanya jika ada yang ditulis
+//   sesudahnya:         [hasil] -> register CPU, setengah detak pertama instruksi berikutnya
 //
 // Semuanya tidak tumpang tindih: instruksi berikutnya baru dibaca setelah yang
 // sekarang selesai, jadi tidak ada konflik data. Tujuannya memendekkan jalur
@@ -65,9 +65,8 @@ module siroc_core (
 
     // --- Register ---
     wire [31:0] rdata;
-    reg  [31:0] wb_data;
-    reg  [3:0]  wb_rd;
-    reg         wb_we;
+    reg  [31:0] wb_data;    // hasil instruksi yang baru selesai
+    wire        commit;     // instruksi selesai tanpa kesalahan
 
     // --- Register antara tahap 1 dan 2 ---
     // Selain a, semuanya diisi setiap detak, tanpa syarat: sejak rs2 dibaca sampai tahap 3
@@ -93,9 +92,8 @@ module siroc_core (
         illegal   <= illegal_d;
     end
 
-    // wb_we = 1: hasil sebelumnya sedang ditulis, jadi pembacaan register ditunda.
     reg read2, exec, mem;   // 1 = sedang membaca rs2, di tahap 2, di tahap 3
-    wire start = imem_ready && !second && !wb_we && !halted;
+    wire start = imem_ready && !second && !halted;
 
     always @(posedge clk) begin
         if (!rst_n) begin
@@ -114,7 +112,7 @@ module siroc_core (
     assign retire = mem && !stall;
 
     siroc_regfile u_regfile (
-        .clk(clk), .we(wb_we), .rd(wb_rd), .wdata(wb_data),
+        .clk(clk), .we(commit && reg_we), .rd(rd), .wdata(wb_data),
         .rs(second ? rs2 : rs1), .rdata(rdata)
     );
 
@@ -146,7 +144,7 @@ module siroc_core (
     wire bad_pc  = redirect && target[1];
 
     wire fault  = illegal || bad_mem || bad_pc;
-    wire commit = retire && !fault;     // selesai tanpa kesalahan
+    assign commit = retire && !fault;
 
     // --- Memori data ---
     // Data yang ditulis = rs2, yang masih terpilih sampai tahap 3 selesai.
@@ -182,7 +180,7 @@ module siroc_core (
         endcase
     end
 
-    // --- Hasil, ditulis ke register di tahap 4 ---
+    // --- Hasil ---
     reg [31:0] wdata;
 
     always @(*) begin
@@ -191,11 +189,7 @@ module siroc_core (
         else           wdata = alu_y;
     end
 
-    always @(posedge clk) begin
-        wb_data <= wdata;
-        wb_rd   <= rd;
-        wb_we   <= rst_n && commit && reg_we;
-    end
+    always @(posedge clk) wb_data <= wdata;
 
     // --- Yang diingat CPU (selain isi register) ---
     always @(posedge clk) begin

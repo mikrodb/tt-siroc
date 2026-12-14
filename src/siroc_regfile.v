@@ -5,7 +5,8 @@
 // membaca dua register, jadi CPU memakai jalur bacanya dua kali.
 //
 //  - Baca : langsung, tanpa menunggu clk.
-//  - Tulis: di paruh kedua detak (clk = 0), jika we = 1.
+//  - Tulis: we dan rd diberikan sebelum clk naik, wdata menyusul setelah clk naik itu
+//           dan sudah harus tenang sebelum clk turun.
 //  - x0   : selalu 0. Tulisan ke x0 diabaikan.
 //  - Tidak ada reset: isi awal x1..x15 tidak menentu, program wajib mengisinya
 //    dulu. RISC-V mengizinkan ini, dan luasnya jadi lebih kecil.
@@ -14,18 +15,21 @@
 // nilainya mengikuti wdata; begitu ditutup, nilai terakhir tersimpan. Luasnya sekitar
 // setengah flip-flop dengan pemilih "tahan atau tulis".
 //
-// Syaratnya: we, rd, dan wdata harus datang langsung dari flip-flop (clk naik).
-// Ketiganya berubah sesaat setelah clk naik, saat semua pintu tertutup, lalu sudah
-// tenang ketika pintunya dibuka pada clk turun. Pintu menutup lagi saat clk naik,
-// sebelum nilai berikutnya datang.
+// Pintunya terbuka selama clk = 1 dan menutup saat clk turun, di tengah detak. wdata
+// datang dari flip-flop, jadi baru berubah lagi pada clk naik berikutnya. Jarak setengah
+// detak itu yang menjaga datanya; kalau pintu menutup tepat saat clk naik, alat layout
+// terpaksa memasang satu penyangga penunda di setiap bit.
+//
+// we dan rd ditahan oleh lima latch yang hanya terbuka saat clk = 0, supaya keduanya
+// diam selama pintu terbuka. Ini susunan gerbang clock yang umum.
 
 `default_nettype none
 
 module siroc_regfile (
     input  wire        clk,
-    input  wire        we,      // 1 = tulis
+    input  wire        we,      // 1 = tulis pada clk naik berikutnya
     input  wire [3:0]  rd,      // nomor register tujuan
-    input  wire [31:0] wdata,   // data yang ditulis
+    input  wire [31:0] wdata,   // data yang ditulis, setelah clk naik itu
     input  wire [3:0]  rs,      // nomor register yang dibaca
     output wire [31:0] rdata
 );
@@ -34,10 +38,14 @@ module siroc_regfile (
     wire [31:0] regs [0:15];
     assign regs[0] = 32'd0;
 
+    reg       tulis;
+    reg [3:0] tujuan;
+    always_latch if (!clk) {tulis, tujuan} = {we, rd};
+
     genvar g;
     generate
         for (g = 1; g < 16; g = g + 1) begin : simpan
-            wire       buka = !clk && we && rd == g;
+            wire       buka = clk && tulis && tujuan == g;
             reg [31:0] nilai;
             always_latch if (buka) nilai = wdata;
             assign regs[g] = nilai;

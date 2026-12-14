@@ -61,8 +61,6 @@ module siroc_spimem (
     wire write  = (dmem_wmask != 4'b0000);
     wire need   = dmem_re || (write && is_ram);
 
-    // Tahap 4 CPU butuh satu detak setelah EXEC; saat itu kita baru mulai mengambil
-    // instruksi berikutnya, jadi CPU pasti sudah siap ketika DECODE tiba.
     assign imem_ready = (state == DECODE);
     assign stall = !(state == EXEC && (!need || data_phase));
 
