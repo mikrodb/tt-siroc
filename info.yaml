@@ -6,7 +6,7 @@ project:
   description:  "RV32E microcontroller with GPIO, 4-channel glitch-free PWM, UART, two timers, scheduled outputs and automatic actions, running from external flash"
   language:     "Verilog"
   clock_hz:     40000000
-  tiles: "3x2"
+  tiles: "4x2"
   top_module:  "tt_um_mikrodb_siroc"
   source_files:
     - "project.v"
