@@ -39,6 +39,7 @@ module siroc_aksi #(
     input  wire [3:0]  wmask,
     input  wire [31:0] wdata,
     output reg  [31:0] rdata,
+    input  wire        lock,        // 1 = aturan tidak bisa ditulis lagi (pengaman)
 
     // Kejadian
     input  wire [7:0]  pin_sync,    // pin masukan yang sudah selaras dengan clk
@@ -68,7 +69,7 @@ module siroc_aksi #(
     // tidak dikira pinnya berubah.
     always @(*) begin
         for (i = 0; i < RULES; i = i + 1) begin
-            we_rule[i] = we_word && addr == 4 + i;
+            we_rule[i] = we_word && addr == 4 + i && !lock;
             // Bit 3 membalik pin, jadi "turun" dan "bernilai 0" ikut tercakup.
             level[i]   = pin_sync[src[i][2:0]] ^ src[i][3];
             fire[i]    = en[i] && ready[i] &&

@@ -35,6 +35,7 @@ module siroc_timer #(
     input  wire [3:0]  wmask,
     input  wire [31:0] wdata,
     output reg  [31:0] rdata,
+    input  wire        lock,       // 1 = CTRL, TOP, dan CMP tidak bisa diubah (pengaman)
 
     // Pin luar, sudah diselaraskan dengan clk
     input  wire        ext,        // sumber langkah untuk CLKSEL 6 dan 7
@@ -61,10 +62,10 @@ module siroc_timer #(
     wire [WIDTH-1:0] mask   = mask16[WIDTH-1:0];
     wire [WIDTH-1:0] w      = wdata[WIDTH-1:0];
 
-    wire we_ctrl   = sel && addr == 6'd0 && wmask[0];
-    wire we_top    = sel && addr == 6'd1;
+    wire we_ctrl   = sel && addr == 6'd0 && wmask[0] && !lock;
+    wire we_top    = sel && addr == 6'd1 && !lock;
     wire we_count  = sel && addr == 6'd2 && (mask != {WIDTH{1'b0}});
-    wire we_cmp    = sel && addr == 6'd3;
+    wire we_cmp    = sel && addr == 6'd3 && !lock;
     wire we_status = sel && addr == 6'd4 && wmask[0];
 
     // --- Kapan melangkah ---

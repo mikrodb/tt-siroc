@@ -17,7 +17,7 @@ from cocotb.triggers import ClockCycles, FallingEdge, Timer
 BIT_NS = round(40e6 / 115200 * 200)
 
 
-DEMO, UART, PULSE, SCHEDULE, EMERGENCY, INTERRUPT = range(6)
+DEMO, UART, PULSE, SCHEDULE, EMERGENCY, INTERRUPT, SAFETY = range(7)
 
 
 async def start(dut, program=DEMO):
@@ -210,4 +210,53 @@ async def test_interrupts(dut):
             rx, copy = new_rx, new_copy
             dut.ui_in.value = rx << 3 | copy << 2
     assert int(dut.uo_out.value) >> 6 == 1, "interrupt program did not report success"
+    assert int(dut.board.errors.value) == errors_before, "SPI rules broken"
+
+
+@cocotb.test()
+async def test_safety(dut):
+    """Runs safety.s: a program that gets stuck asking for everything to be on.
+    The pump (uo[5], 8 units) and the PWM heater (uo[0], 12 units) must be cut."""
+    errors_before = await start(dut, SAFETY)
+    out = lambda bit: int(dut.uo_out.value) >> bit & 1
+
+    async def pump_pulse():
+        """Width of the next pulse on uo[5], in clocks."""
+        for level in (0, 1):
+            for _ in range(100_000):
+                await FallingEdge(dut.clk)
+                if out(5) == level:
+                    break
+            else:
+                raise AssertionError(f"uo[5] never became {level}")
+        for width in range(1, 20_000):
+            await FallingEdge(dut.clk)
+            if not out(5):
+                return width
+        raise AssertionError("the pump was never cut")
+
+    async def on_clocks(bit, clocks):
+        on = 0
+        for _ in range(clocks):
+            await FallingEdge(dut.clk)
+            on += out(bit)
+        return on
+
+    for _ in range(5):                          # normal work is left alone
+        assert await pump_pulse() < 1024
+    width = await pump_pulse()                  # stuck: cut between 7 and 8 units
+    dut._log.info(f"Pump cut after {width} clocks")
+    assert 7168 <= width <= 8192
+    await ClockCycles(dut.clk, 8000)            # by now the heater is cut too
+    assert await on_clocks(0, 5000) == 0 and await on_clocks(5, 5000) == 0
+
+    assert await on_clocks(6, 5000) > 2500
+    dut.ui_in.value = 1 << 5                    # stop button, rule is locked
+    await ClockCycles(dut.clk, 5)
+    assert await on_clocks(6, 5000) == 0
+    dut.ui_in.value = 1 << 4                    # the program recovers
+    width = await pump_pulse()
+    dut._log.info(f"After recovery the pump was cut after {width} clocks")
+    assert 7168 <= width <= 8192
+    assert await on_clocks(5, 10_000) == 0 and await on_clocks(0, 5000) == 0
     assert int(dut.board.errors.value) == errors_before, "SPI rules broken"

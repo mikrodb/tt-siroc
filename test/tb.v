@@ -37,7 +37,7 @@ module tb ();
       .miso      (miso)
   );
   // What the flash holds: 0 = demo.s, 1 = uart_halo.s, 2 = ukur_pulsa.s,
-  // 3 = jadwal.s, 4 = darurat.s, 5 = interrupt.s
+  // 3 = jadwal.s, 4 = darurat.s, 5 = interrupt.s, 6 = safety.s
   reg [2:0] program_id;
   always @(program_id)
     case (program_id)
@@ -46,6 +46,7 @@ module tb ();
       3'd3:    $readmemh("schedule_bytes.hex", board.flash);
       3'd4:    $readmemh("emergency_bytes.hex", board.flash);
       3'd5:    $readmemh("interrupt_bytes.hex", board.flash);
+      3'd6:    $readmemh("safety_bytes.hex", board.flash);
       default: $readmemh("demo_bytes.hex", board.flash);
     endcase
 

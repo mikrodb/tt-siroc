@@ -3,7 +3,7 @@ project:
   title:        "SiroC RISC-V Microcontroller"
   author:       "mikrodb"
   discord:      ""
-  description:  "RV32E microcontroller with GPIO, 4-channel glitch-free PWM, UART, two timers, scheduled outputs and automatic actions, running from external flash"
+  description:  "RV32E microcontroller with GPIO, 4-channel glitch-free PWM, UART, two timers, scheduled outputs, automatic actions and pin on-time limits, running from external flash"
   language:     "Verilog"
   clock_hz:     40000000
   tiles: "4x2"
@@ -22,6 +22,7 @@ project:
     - "siroc_timer.v"
     - "siroc_jadwal.v"
     - "siroc_aksi.v"
+    - "siroc_pengaman.v"
 
 pinout:
   ui[0]: "GPIO in 0 / Timer 0 clock"

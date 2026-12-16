@@ -38,7 +38,11 @@ module siroc_jadwal #(
     output reg  [7:0]  pin_set,
     output reg  [7:0]  pin_clr,
     output reg  [7:0]  pin_tgl,
-    output wire [SLOTS-1:0] irq    // permintaan interupsi: slot i kosong (tidak BUSY)
+    output wire [SLOTS-1:0] irq,   // permintaan interupsi: slot i kosong (tidak BUSY)
+
+    // Detak pelan untuk pengaman, diambil dari jam chip supaya tidak perlu pencacah lagi
+    output wire        tick_fast,  // tiap 1.024 detak
+    output wire        tick_slow   // tiap 1.048.576 detak
 );
 
     reg  [31:0] now;
@@ -122,6 +126,8 @@ module siroc_jadwal #(
     end
 
     assign irq = ~busy;
+    assign tick_fast = &now[9:0];
+    assign tick_slow = &now[19:0];
 
 endmodule
 
