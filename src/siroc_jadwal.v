@@ -37,7 +37,8 @@ module siroc_jadwal #(
     // Perintah ke register OUT milik GPIO, berlaku di akhir detak ini
     output reg  [7:0]  pin_set,
     output reg  [7:0]  pin_clr,
-    output reg  [7:0]  pin_tgl
+    output reg  [7:0]  pin_tgl,
+    output wire [SLOTS-1:0] irq    // permintaan interupsi: slot i kosong (tidak BUSY)
 );
 
     reg  [31:0] now;
@@ -119,6 +120,8 @@ module siroc_jadwal #(
             default: ;
         endcase
     end
+
+    assign irq = ~busy;
 
 endmodule
 

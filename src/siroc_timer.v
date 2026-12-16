@@ -44,7 +44,8 @@ module siroc_timer #(
     input  wire        hw_restart, // mulai lagi dari 0
     output wire        ev_wrap,    // kejadian: satu putaran selesai
     output wire        ev_match,   // kejadian: langkah CMP selesai
-    output wire        ev_cap      // kejadian: COUNT dicatat
+    output wire        ev_cap,     // kejadian: COUNT dicatat
+    output wire [2:0]  irq         // permintaan interupsi: {CAPTURED, MATCH, OVF}
 );
 
     reg [2:0]       clksel;
@@ -159,6 +160,8 @@ module siroc_timer #(
             default: ;
         endcase
     end
+
+    assign irq = {captured, match, ovf};
 
 endmodule
 

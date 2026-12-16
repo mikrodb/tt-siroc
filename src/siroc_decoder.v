@@ -9,6 +9,10 @@
 //   AUIPC        pc + imm
 //   LUI          0 + imm          (rs1 dipaksa ke x0)
 //   BRANCH       membandingkan rs1 dan rs2 (tujuan pc + imm dihitung di core)
+//   CSR          tidak dipakai; nomor CSR ikut lewat b = imm, nilai rs1 lewat a
+//
+// SYSTEM yang dikenal: ECALL, EBREAK, MRET, WFI (tidak melakukan apa-apa), dan
+// keenam instruksi CSR (CSRRW, CSRRS, CSRRC, dan versi angka langsungnya).
 
 `default_nettype none
 
@@ -31,7 +35,9 @@ module siroc_decoder (
     output wire        is_branch,
     output wire        is_jal,
     output wire        is_jalr,
-    output wire        is_system, // ECALL atau EBREAK
+    output wire        is_system, // ECALL atau EBREAK: CPU berhenti
+    output wire        is_csr,    // CSRRW, CSRRS, CSRRC, CSRRWI, CSRRSI, CSRRCI
+    output wire        is_mret,   // kembali dari penanganan interupsi
     output wire        illegal    // instruksi tidak dikenal
 );
 
@@ -125,8 +131,15 @@ module siroc_decoder (
             end
             OP_FENCE:         // tidak melakukan apa-apa di CPU sederhana
                 legal = (funct3 == 3'b000);
-            OP_SYSTEM:        // ECALL dan EBREAK saja; CSR belum didukung
-                legal = (instr == 32'h00000073) || (instr == 32'h00100073);
+            OP_SYSTEM:
+                if (funct3 == 3'b000)       // ECALL, EBREAK, MRET, WFI
+                    legal = (instr == 32'h00000073) || (instr == 32'h00100073) ||
+                            (instr == 32'h30200073) || (instr == 32'h10500073);
+                else begin                  // CSR; funct3 = 100 tidak dipakai
+                    legal    = (funct3 != 3'b100);
+                    uses_rd  = 1'b1;
+                    uses_rs1 = !funct3[2];  // versi "i": kolom rs1 berisi angka 0..31
+                end
             default: ;
         endcase
     end
@@ -146,7 +159,9 @@ module siroc_decoder (
     assign is_branch = ok && (opcode == OP_BRANCH);
     assign is_jal    = ok && (opcode == OP_JAL);
     assign is_jalr   = ok && (opcode == OP_JALR);
-    assign is_system = ok && (opcode == OP_SYSTEM);
+    assign is_system = ok && (opcode == OP_SYSTEM) && (funct3 == 3'b000) && !instr[29] && !instr[28];
+    assign is_csr    = ok && (opcode == OP_SYSTEM) && (funct3 != 3'b000);
+    assign is_mret   = ok && (opcode == OP_SYSTEM) && (funct3 == 3'b000) && instr[29];
 
     // --- Kendali ALU ---
     assign alu_a_pc  = (opcode == OP_AUIPC) || (opcode == OP_JAL);

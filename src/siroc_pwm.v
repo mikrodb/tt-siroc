@@ -30,7 +30,8 @@ module siroc_pwm (
     output reg  [31:0] rdata,
     input  wire        hw_stop,    // aksi otomatis: berhenti sekarang juga
     output wire        ev_wrap,    // kejadian: satu putaran selesai
-    output reg  [3:0]  pwm
+    output reg  [3:0]  pwm,
+    output wire        irq         // permintaan interupsi: STATUS bit 0
 );
 
     // Yang ditulis program
@@ -116,6 +117,8 @@ module siroc_pwm (
             default: rdata = 32'd0;
         endcase
     end
+
+    assign irq = flag;
 
 endmodule
 

@@ -17,7 +17,7 @@ from cocotb.triggers import ClockCycles, FallingEdge, Timer
 BIT_NS = round(40e6 / 115200 * 200)
 
 
-DEMO, UART, PULSE, SCHEDULE, EMERGENCY = range(5)
+DEMO, UART, PULSE, SCHEDULE, EMERGENCY, INTERRUPT = range(6)
 
 
 async def start(dut, program=DEMO):
@@ -186,3 +186,28 @@ async def test_emergency_stop(dut):
     assert await motor_on_time() == 0       # tidak ada program yang menyalakannya lagi
     dut._log.info("Tombol darurat bekerja, juga setelah CPU berhenti")
     assert int(dut.board.errors.value) == errors_before, "aturan SPI dilanggar"
+
+
+@cocotb.test()
+async def test_interrupts(dut):
+    """Runs interrupt.s. The tester sends byte 0x55 (20 clocks per bit) when uo[5]
+    rises and copies uo[3] to ui[2]. uo[6] = pass, uo[7] = fail."""
+    errors_before = await start(dut, INTERRUPT)
+    rx, copy, previous = 1, 0, 0
+    bits = []                                   # remaining UART levels, one per clock
+    dut.ui_in.value = 8
+    for _ in range(3_000_000):
+        await FallingEdge(dut.clk)
+        out = int(dut.uo_out.value)
+        if out >> 6:
+            break
+        if out >> 5 & 1 and not previous:
+            bits = [level for level in [0, 1, 0, 1, 0, 1, 0, 1, 0, 1] for _ in range(20)]
+        previous = out >> 5 & 1
+        new_rx = bits.pop(0) if bits else 1
+        new_copy = out >> 3 & 1
+        if (new_rx, new_copy) != (rx, copy):
+            rx, copy = new_rx, new_copy
+            dut.ui_in.value = rx << 3 | copy << 2
+    assert int(dut.uo_out.value) >> 6 == 1, "interrupt program did not report success"
+    assert int(dut.board.errors.value) == errors_before, "SPI rules broken"

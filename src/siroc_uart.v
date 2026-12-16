@@ -30,7 +30,8 @@ module siroc_uart (
 
     output wire        ev_rx,      // kejadian: satu byte masuk antrean
     input  wire        rx,
-    output wire        tx
+    output wire        tx,
+    output wire [1:0]  irq         // permintaan interupsi: {TX_READY, RX_READY}
 );
 
     localparam [15:0] BAUD_AWAL = 16'd347;   // 115200 pada 40 MHz
@@ -166,6 +167,8 @@ module siroc_uart (
             default: rdata = 32'd0;
         endcase
     end
+
+    assign irq = {!tx_full, rx_ready};
 
 endmodule
 

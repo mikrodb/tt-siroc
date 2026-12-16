@@ -49,7 +49,8 @@ module siroc_aksi #(
     output reg  [7:0]  pin_clr,
     output reg  [7:0]  pin_tgl,
     output reg         pwm_stop,
-    output reg  [1:0]  tim_restart
+    output reg  [1:0]  tim_restart,
+    output wire [RULES-1:0] irq    // permintaan interupsi: aturan i pernah bekerja (STATUS)
 );
 
     reg [4:0]       src    [0:RULES-1];
@@ -122,6 +123,8 @@ module siroc_aksi #(
         rdata = 32'd0;
         if (addr == 6'd0) rdata[RULES-1:0] = fired;
     end
+
+    assign irq = fired;
 
 endmodule
 
