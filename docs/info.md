@@ -26,6 +26,9 @@ SiroC is a small 32-bit microcontroller built around a RISC-V RV32E core.
   timer period, compare or capture, a PWM period, or a received UART byte. An
   action sets, clears or toggles GPIO outputs, stops the PWM, or restarts a timer.
   A pin takes effect within 3 clocks (75 ns at 40 MHz), even if the CPU has halted.
+- **Interrupts:** 12 sources from the peripherals, one handler at `0x00000004`.
+- **Safety block:** pin on-time limits and rule locks, so the outputs stay safe even
+  if the program is wrong (see below).
 
 | Address      | Function                                                      |
 |--------------|---------------------------------------------------------------|
@@ -38,10 +41,49 @@ SiroC is a small 32-bit microcontroller built around a RISC-V RV32E core.
 | `0x40000400` | Timer 1: CTRL, TOP, COUNT, CMP, STATUS, CAPTURE               |
 | `0x40000500` | Schedule: NOW, STATUS, CANCEL; per slot ACT, TIME from 0x10   |
 | `0x40000600` | Actions: STATUS; RULE0-1 from 0x10 (bit fields in `src/siroc_aksi.v`) |
+| `0x40000700` | Safety: STATUS, LOCK; CHANNEL0-1 from 0x10                    |
 
 Illegal instructions, misaligned accesses, `ecall` and `ebreak` halt the CPU
-until reset. There are no interrupts, and `DIR` has no effect on this chip
-because the Tiny Tapeout pins are unidirectional.
+until reset. `DIR` has no effect on this chip because the Tiny Tapeout pins are
+unidirectional.
+
+### Interrupts
+
+A small version of RISC-V machine-mode interrupts: `mstatus`, `mie`, `mtvec` (fixed
+at `0x4`), `mepc`, `mcause`, `mip` and `mret`. Interrupt `i` uses bit `16 + i` of
+`mie` and `mip`, and `mcause` = `0x80000010 + i`. The lowest number goes first. The
+request lasts as long as the peripheral flag is set, so the handler clears the flag
+(or disables the source) before `mret`. Registers are not saved by hardware.
+
+| i  | Source                  | i  | Source                  |
+|----|-------------------------|----|-------------------------|
+| 0  | Timer 0 period          | 6  | UART byte received      |
+| 1  | Timer 0 compare         | 7  | UART ready to send      |
+| 2  | Timer 1 period          | 8  | Schedule slot 0 free    |
+| 3  | Timer 1 compare         | 9  | Schedule slot 1 free    |
+| 4  | Timer 1 captured        | 10 | Action rule 0 fired     |
+| 5  | PWM period              | 11 | Action rule 1 fired     |
+
+A pin interrupt is made with an action rule that has no action.
+
+### Safety block
+
+| Offset       | Name    | Function                                                    |
+|--------------|---------|-------------------------------------------------------------|
+| `0x00`       | STATUS  | Bit i = channel i is cutting its pins. Write 1 to reconnect |
+| `0x04`       | LOCK    | Bit 0: channel settings. Bit 1: action rules. Bit 2: timer 0 CTRL, TOP, CMP. Only a reset unlocks |
+| `0x10 + 4*i` | CHANNEL | Bits 7:0 guarded pins, bit 8 unit, bits 31:16 limit (write with `sw`) |
+
+- The unit is 1,024 clocks (25.6 us at 40 MHz) or 1,048,576 clocks (26.2 ms), so
+  limits range from 25.6 us to about 28 minutes.
+- A guarded pin is forced off after being on continuously for between limit-1 and
+  limit units, whoever is driving it: program, PWM, UART, schedule or action.
+- A gap shorter than one unit still counts as on, so fast PWM is limited too. PWM
+  whose off time is longer than one unit is not.
+- To reconnect, the program must stop asking for the pin for one whole unit and then
+  write STATUS. A stuck program that keeps asking cannot do this.
+- Settings can be changed until they are locked, so lock them at the start of the
+  program. This does not replace a fuse or a thermal cut-off.
 
 ## How to test
 
@@ -51,6 +93,9 @@ because the Tiny Tapeout pins are unidirectional.
    measures pulses on `ui[2]` and sends their width in clocks over the UART.
    `test/jadwal.s` makes a 100-clock pulse on `uo[5]` exactly every 10,000 clocks.
    `test/darurat.s` runs a PWM on `uo[0]` that a button on `ui[5]` stops.
+   `test/interrupt.s` checks the interrupts and reports pass on `uo[6]`, fail on
+   `uo[7]`. `test/safety.s` sets and locks the limits, then gets stuck on purpose:
+   the pins on `uo[5]` and `uo[0]` are still switched off.
 2. Make sure the flash and PSRAM are in normal SPI mode, not QPI.
 3. Apply a clock, hold `rst_n` low for a few cycles, then release it.
 
