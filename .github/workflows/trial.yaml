@@ -12,11 +12,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: d68,     met1: 0.3, met2: 0.2,  density: 68, strategy: AREA 0 }
-          - { name: d71,     met1: 0.3, met2: 0.2,  density: 71, strategy: AREA 0 }
-          - { name: d77,     met1: 0.3, met2: 0.2,  density: 77, strategy: AREA 0 }
-          - { name: d74-ar2, met1: 0.3, met2: 0.2,  density: 74, strategy: AREA 2 }
-          - { name: d74-up,  met1: 0.4, met2: 0.25, density: 74, strategy: AREA 0 }
+          - { name: d74-ar0, met1: 0.3, met2: 0.2,  density: 74, strategy: AREA 0 }
+          - { name: d71-ar2, met1: 0.3, met2: 0.2,  density: 71, strategy: AREA 2 }
+          - { name: d77-ar2, met1: 0.3, met2: 0.2,  density: 77, strategy: AREA 2 }
+          - { name: d74-up,  met1: 0.4, met2: 0.25, density: 74, strategy: AREA 2 }
     steps:
       - name: checkout repo
         uses: actions/checkout@v7
@@ -29,7 +28,7 @@ jobs:
           path = "src/config.json"
           text = open(path).read()
           for old, new in (
-              ('"PL_TARGET_DENSITY_PCT": 74,',
+              ('"PL_TARGET_DENSITY_PCT": 74,\n  "SYNTH_STRATEGY": "AREA 2",',
                '"PL_TARGET_DENSITY_PCT": ${{ matrix.density }},\n  "SYNTH_STRATEGY": "${{ matrix.strategy }}",'),
               ('"GRT_LAYER_ADJUSTMENTS": [0.99, 0.3, 0.2, 0, 0, 0],',
                '"GRT_LAYER_ADJUSTMENTS": [0.99, ${{ matrix.met1 }}, ${{ matrix.met2 }}, 0, 0, 0],'),
